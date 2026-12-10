@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palmimo ミラーカメラ</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #1d1d1b; --muted: #6b6b66; --card: #fff; --line: #e2e2dd; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161615; --fg: #eeeeea; --muted: #9a9a94; --card: #20201f; --line: #33332f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, "Hiragino Sans", sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 960px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .status { font-size: 15px; color: var(--muted); margin-bottom: 16px; }
+  .status b { color: var(--fg); }
+  .photo { background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; display: grid; place-items: center; }
+  .photo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .photo .empty { color: #aaa; font-size: 15px; padding: 24px; text-align: center; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td { padding: 3px 0; }
+  td:first-child { width: 4em; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .r { background: #ff8c00; } .l { background: #00b4ff; }
+  .muted { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Palmimo ミラーカメラ</h1>
+  <div class="status">状態: <b id="status">接続中…</b></div>
+  <div class="photo" id="photo"><div class="empty">Palmimo に「写真撮って」と話しかけてください。</div></div>
+  <div class="row">
+    <div class="card">
+      <h2>両手両足（鏡と同じ向き）</h2>
+      <table id="limbs"><tr><td colspan="2" class="muted">まだ撮っていません</td></tr></table>
+    </div>
+    <div class="card">
+      <h2>Palmimo</h2>
+      <div id="speech">—</div>
+      <div class="muted" style="margin-top:8px">聞こえた言葉: <span id="heard">—</span></div>
+      <div class="muted">撮影時刻: <span id="ptime">—</span></div>
+    </div>
+  </div>
+  <p class="muted">鏡と同じ見え方なので、あなたの右手は画面の右側に出ます。
+    <span class="sw r"></span>右半身 <span class="sw l"></span>左半身</p>
+</main>
+<script>
+  let shown = 0;
+  const RIGHT = new Set(["右手", "右足"]);
+  function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+  async function tick() {
+    try {
+      const s = await (await fetch("/api/state", {cache: "no-store"})).json();
+      document.getElementById("status").textContent = s.status;
+      document.getElementById("heard").textContent = s.heard || "—";
+      document.getElementById("speech").textContent = s.speech || "—";
+      document.getElementById("ptime").textContent = s.photo_time || "—";
+      const limbs = Object.entries(s.limbs || {});
+      if (limbs.length) {
+        document.getElementById("limbs").innerHTML = limbs.map(([k, v]) =>
+          `<tr><td><span class="sw ${RIGHT.has(k) ? "r" : "l"}"></span>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+      }
+      if (s.photo_version && s.photo_version !== shown) {
+        shown = s.photo_version;
+        document.getElementById("photo").innerHTML = `<img alt="撮った写真（鏡像）" src="/photo.jpg?v=${shown}">`;
+      }
+    } catch (e) {
+      document.getElementById("status").textContent = "アプリに接続できません";
+    }
+  }
+  tick();
+  setInterval(tick, 1000);
+</script>
+</body>
+</html>

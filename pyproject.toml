@@ -1,0 +1,27 @@
+[project]
+name = "palmimo-photo-mirror"
+version = "0.1.0"
+description = "「写真撮って」で撮影し、両手両足のポーズを鏡像で表示して Palmimo がまねするアプリ"
+readme = "README.md"
+authors = [
+    { name = "shokugyo" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "mediapipe>=1.3.0",
+    "numpy>=2.5.5",
+    "openai>=3.66.0",
+    "palmimo-sdk[face,hardware,speech,vision,voice]>=0.1.5",
+]
+
+[project.scripts]
+palmimo-photo-mirror = "palmimo_photo_mirror:main"
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

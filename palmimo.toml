@@ -1,0 +1,75 @@
+# Palmimo Portal がこのアプリを一覧に出し、設定フォームを作り、起動するための定義。
+# 仕様: https://github.com/Jizai-inc/palmimo-devkit/blob/main/doc/reference/app-manifest.md
+
+schema = 1
+
+name = "photo-mirror"
+description = "「写真撮って」で 3、2、1 と数えて撮影し、両手両足のポーズを鏡像の骨格つき写真でブラウザに表示して、Palmimo も鏡のようにまねします。"
+
+# シェルは通さないので配列で書く。{param} は下の params の値に置き換わる。
+command = [
+  "palmimo-photo-mirror",
+  "--port", "{port}",
+  "--stt-model", "{stt_model}",
+  "--vad-threshold", "{vad_threshold}",
+  "--gesture-seconds", "{gesture_seconds}",
+  "--audio-device", "{audio_device}",
+  "--camera-rotation", "{camera_rotation}",
+  "{no_mimic}",
+]
+
+# 撮った写真を見るページ
+url = "http://{host}:{port}/"
+
+devices = ["camera", "audio", "motor_display"]
+
+[params.port]
+type = "int"
+default = 8080
+min = 1024
+max = 65535
+description = "写真を見る Web ページのポート"
+
+[params.stt_model]
+type = "string"
+default = "gpt-4o-mini-transcribe"
+pattern = "^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$"
+description = "音声の文字起こしに使う OpenAI のモデル"
+
+[params.vad_threshold]
+type = "float"
+default = 600.0
+min = 50.0
+max = 10000.0
+description = "話し始めと判定する音量。反応しないときは下げ、雑音で反応するときは上げる"
+
+[params.gesture_seconds]
+type = "float"
+default = 3.0
+min = 1.0
+max = 10.0
+description = "まねする動き 1 つの長さ（秒）"
+
+[params.audio_device]
+type = "string"
+default = "ReSpeaker"
+max_length = 64
+pattern = "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$"
+description = "マイク・スピーカーの名前（部分一致）。ふつうは変えない"
+
+[params.camera_rotation]
+type = "enum"
+choices = ["0", "90", "180", "270"]
+default = "180"
+description = "カメラ画像の回転（度）。写真が逆さまなら変える"
+
+[params.no_mimic]
+type = "bool"
+default = false
+flag = "--no-mimic"
+description = "Palmimo の体でまねしない（写真の表示だけにする）"
+
+[env.OPENAI_API_KEY]
+required = true
+description = "「写真撮って」の文字起こしに使う OpenAI の API キー"
+help_url = "https://platform.openai.com/api-keys"
