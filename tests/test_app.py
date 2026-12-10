@@ -190,3 +190,36 @@ def test_nltk_data_works_even_when_umask_002(monkeypatch, tmp_path) -> None:
         os.umask(old)
     for resource in NLTK_RESOURCES:
         nltk.data.find(resource)
+
+
+def test_nltk_data_works_when_system_temp_is_shared(monkeypatch) -> None:
+    """DevKit と同じく /tmp が共有（1777）でも読める。
+
+    NLTK は zip を開く前に「許可されたルートの中か」を検査し、共有の /tmp は許可しない。
+    以前は検索パスに登録する前に検査していたので、DevKit でだけ失敗していた。
+    """
+    import shutil
+    import tempfile
+
+    import nltk
+
+    from palmimo_photo_mirror import use_bundled_nltk_data
+
+    shared = Path("/tmp").resolve()
+    if not (shared.stat().st_mode & 0o002):
+        import pytest
+
+        pytest.skip("/tmp is not shared on this machine")
+    monkeypatch.setattr(tempfile, "tempdir", str(shared))  # 一時ディレクトリを許可されたルートにしない
+    monkeypatch.setattr(nltk.data, "path", [])
+    monkeypatch.delenv("NLTK_DATA", raising=False)
+    work = Path(tempfile.mkdtemp(prefix="palmimo-test-", dir=shared))
+    try:
+        root = work / "nltk_data"
+        assert use_bundled_nltk_data(root) == root
+        for resource in NLTK_RESOURCES:
+            nltk.data.find(resource)
+        raw = nltk.data.load("taggers/averaged_perceptron_tagger_eng/averaged_perceptron_tagger_eng.classes.json", format="raw")
+        assert raw  # 中身を実際に読める
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

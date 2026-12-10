@@ -54,24 +54,54 @@ def _make_private_copy(dest_root: Path) -> None:
         os.chmod(dest, 0o600)
 
 
-def _nltk_can_read(root: Path) -> bool:
-    """NLTK のセキュリティ検査を通って、*root* から必要なデータを読めるか。"""
+def _nltk_cannot_read(root: Path) -> str | None:
+    """NLTK のセキュリティ検査を通って *root* から必要なデータを読めるか。読めなければ理由を返す。
+
+    NLTK は zip を開く前に「許可されたルート（nltk.data.path と NLTK_DATA）の中か」も検査する。
+    そのため *root* を検索パスに登録してから呼ぶこと。
+    """
     import warnings
 
     import nltk
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        try:
-            for resource in (
-                "taggers/averaged_perceptron_tagger/averaged_perceptron_tagger.pickle",
-                "taggers/averaged_perceptron_tagger_eng/averaged_perceptron_tagger_eng.weights.json",
-                "corpora/cmudict/cmudict",
-            ):
-                nltk.data.find(resource, paths=[str(root)])
-        except (LookupError, OSError, ValueError):
-            return False
-    return True
+        for resource in (
+            "taggers/averaged_perceptron_tagger.zip",  # g2p_en が import 時に探す
+            "taggers/averaged_perceptron_tagger/averaged_perceptron_tagger.pickle",  # SDK が探す
+            "taggers/averaged_perceptron_tagger_eng/averaged_perceptron_tagger_eng.weights.json",
+            "corpora/cmudict/cmudict",
+        ):
+            try:
+                found = nltk.data.find(resource, paths=[str(root)])
+                if not resource.endswith(".zip"):  # zip の中のファイルは実際に開いて確かめる
+                    found.open().close()
+            except (LookupError, OSError, ValueError) as exc:
+                detail = " ".join(line.strip() for line in str(exc).splitlines() if line.strip("* "))
+                return f"{resource}: {detail[:500]}"
+    return None
+
+
+def _register_nltk_path(path: str) -> None:
+    current = [p for p in os.environ.get("NLTK_DATA", "").split(os.pathsep) if p and p != path]
+    os.environ["NLTK_DATA"] = os.pathsep.join([path, *current])
+    import nltk
+
+    if path in nltk.data.path:
+        nltk.data.path.remove(path)
+    nltk.data.path.insert(0, path)
+
+
+def _unregister_nltk_path(path: str) -> None:
+    rest = [p for p in os.environ.get("NLTK_DATA", "").split(os.pathsep) if p and p != path]
+    if rest:
+        os.environ["NLTK_DATA"] = os.pathsep.join(rest)
+    else:
+        os.environ.pop("NLTK_DATA", None)
+    import nltk
+
+    if path in nltk.data.path:
+        nltk.data.path.remove(path)
 
 
 def use_bundled_nltk_data(dest_root: Path | None = None) -> Path | None:
@@ -82,8 +112,6 @@ def use_bundled_nltk_data(dest_root: Path | None = None) -> Path | None:
     """
     import tempfile
 
-    import nltk
-
     candidates = [dest_root] if dest_root is not None else [PRIVATE_NLTK_DATA, None]
     for candidate in candidates:
         try:
@@ -92,15 +120,13 @@ def use_bundled_nltk_data(dest_root: Path | None = None) -> Path | None:
         except OSError as exc:
             logger.warning("NLTK データを %s に用意できませんでした: %s", candidate, exc)
             continue
-        if not _nltk_can_read(root):
-            logger.warning("NLTK が %s のデータを読めませんでした", root)
-            continue
         path = str(root)
-        current = [p for p in os.environ.get("NLTK_DATA", "").split(os.pathsep) if p and p != path]
-        os.environ["NLTK_DATA"] = os.pathsep.join([path, *current])
-        if path in nltk.data.path:
-            nltk.data.path.remove(path)
-        nltk.data.path.insert(0, path)
+        _register_nltk_path(path)  # 許可されたルートにしてから検査する
+        problem = _nltk_cannot_read(root)
+        if problem is not None:
+            _unregister_nltk_path(path)
+            logger.warning("NLTK が %s のデータを読めませんでした: %s", root, problem)
+            continue
         logger.info("NLTK データ: %s", path)
         return root
     logger.error("NLTK データを用意できませんでした。音声が出ないことがあります。")
