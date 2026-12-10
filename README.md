@@ -36,6 +36,9 @@ Palmimo は 6 本の脚で体を支えているので、脚を人の脚と同じ
 | `src/palmimo_photo_mirror/web.py`, `static/index.html` | 写真を見る Web ページ |
 
 - 姿勢推定モデル（約 9 MB）は初回の起動時に `~/.cache/palmimo-photo-mirror/` にダウンロードされます。
+- 音声合成（piper-plus）の英語の読み変換が使う NLTK データ（`cmudict`、`averaged_perceptron_tagger`、`averaged_perceptron_tagger_eng`）は
+  `src/palmimo_photo_mirror/nltk_data/` に同梱しています。DevKit がネットにつながらなくても音声が出ます。
+  出どころは [nltk_data](https://github.com/nltk/nltk_data) で、SDK が指定するものと同じファイル（SHA-256 一致）です。
 - 撮った写真（元の写真と鏡像）は `~/.local/share/palmimo-photo-mirror/photos/` に保存されます。
 
 ## DevKit へのインストール

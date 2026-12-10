@@ -26,6 +26,27 @@ logger = logging.getLogger("palmimo_photo_mirror")
 PHOTO_DIR = Path.home() / ".local" / "share" / "palmimo-photo-mirror" / "photos"
 STANCE_SETTLE_SECONDS = 0.5
 
+#: アプリに同梱した NLTK データ（piper-plus の英語の読み変換 g2p_en が使う）。
+#: SDK は初回に GitHub からダウンロードしようとするが、DevKit からネットにつながらない、
+#: キャッシュに書き込めない、などで失敗すると音声が出ない。同梱分を先に見せてダウンロードを不要にする。
+BUNDLED_NLTK_DATA = Path(__file__).resolve().parent / "nltk_data"
+
+
+def use_bundled_nltk_data() -> None:
+    """同梱の NLTK データを、NLTK の検索パスの先頭に入れる。
+
+    環境変数 NLTK_DATA にも入れるので、子プロセスで読み変換が走っても見つかる。
+    """
+    path = str(BUNDLED_NLTK_DATA)
+    current = os.environ.get("NLTK_DATA", "")
+    if path not in current.split(os.pathsep):
+        os.environ["NLTK_DATA"] = os.pathsep.join(p for p in (path, current) if p)
+    if "nltk" in sys.modules:  # すでに import 済みなら検索パスにも直接入れる
+        import nltk
+
+        if path not in nltk.data.path:
+            nltk.data.path.insert(0, path)
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Palmimo ミラーカメラ")
@@ -122,6 +143,7 @@ def run_motion(robot, name: str, seconds: float) -> None:  # noqa: ANN001
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
+    use_bundled_nltk_data()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
 
     if not os.environ.get("OPENAI_API_KEY"):

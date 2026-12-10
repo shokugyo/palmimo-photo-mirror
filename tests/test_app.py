@@ -137,3 +137,23 @@ def test_web_viewer_serves_state_and_photo() -> None:
         assert urllib.request.urlopen(f"http://127.0.0.1:{port}/photo.jpg").read() == b"\xff\xd8fakejpeg"
     finally:
         server.shutdown()
+
+
+# ---- 同梱の NLTK データ ----------------------------------------------------
+
+def test_bundled_nltk_data_is_found(monkeypatch) -> None:
+    import nltk
+
+    from palmimo_photo_mirror import BUNDLED_NLTK_DATA, use_bundled_nltk_data
+
+    monkeypatch.setattr(nltk.data, "path", [])  # ほかの場所にあるデータは見ない
+    monkeypatch.delenv("NLTK_DATA", raising=False)
+    use_bundled_nltk_data()
+    assert nltk.data.path == [str(BUNDLED_NLTK_DATA)]
+    # SDK と g2p_en が探すもの
+    for resource in (
+        "taggers/averaged_perceptron_tagger/averaged_perceptron_tagger.pickle",
+        "taggers/averaged_perceptron_tagger_eng/averaged_perceptron_tagger_eng.weights.json",
+        "corpora/cmudict/cmudict",
+    ):
+        nltk.data.find(resource)
