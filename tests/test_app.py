@@ -141,19 +141,52 @@ def test_web_viewer_serves_state_and_photo() -> None:
 
 # ---- 同梱の NLTK データ ----------------------------------------------------
 
-def test_bundled_nltk_data_is_found(monkeypatch) -> None:
+NLTK_RESOURCES = (
+    "taggers/averaged_perceptron_tagger.zip",  # g2p_en が import 時に探すもの
+    "taggers/averaged_perceptron_tagger/averaged_perceptron_tagger.pickle",  # SDK が探すもの
+    "taggers/averaged_perceptron_tagger_eng/averaged_perceptron_tagger_eng.weights.json",
+    "corpora/cmudict/cmudict",
+)
+
+
+def test_bundled_nltk_data_is_found(monkeypatch, tmp_path) -> None:
+    import os
+    import stat
+
     import nltk
 
-    from palmimo_photo_mirror import BUNDLED_NLTK_DATA, use_bundled_nltk_data
+    from palmimo_photo_mirror import use_bundled_nltk_data
 
     monkeypatch.setattr(nltk.data, "path", [])  # ほかの場所にあるデータは見ない
     monkeypatch.delenv("NLTK_DATA", raising=False)
-    use_bundled_nltk_data()
-    assert nltk.data.path == [str(BUNDLED_NLTK_DATA)]
-    # SDK と g2p_en が探すもの
-    for resource in (
-        "taggers/averaged_perceptron_tagger/averaged_perceptron_tagger.pickle",
-        "taggers/averaged_perceptron_tagger_eng/averaged_perceptron_tagger_eng.weights.json",
-        "corpora/cmudict/cmudict",
-    ):
+    root = tmp_path / "nltk_data"
+    assert use_bundled_nltk_data(root) == root
+    assert nltk.data.path == [str(root)]
+    assert os.environ["NLTK_DATA"] == str(root)
+    for resource in NLTK_RESOURCES:
+        nltk.data.find(resource)
+    for p in [root, *root.rglob("*")]:
+        mode = stat.S_IMODE(p.stat().st_mode)
+        assert mode == (0o700 if p.is_dir() else 0o600), (p, oct(mode))
+
+
+def test_nltk_data_works_even_when_umask_002(monkeypatch, tmp_path) -> None:
+    """DevKit の Portal と同じ umask 002 でも、NLTK のセキュリティ検査を通る。"""
+    import os
+
+    import nltk
+
+    from palmimo_photo_mirror import use_bundled_nltk_data
+
+    monkeypatch.setattr(nltk.data, "path", [])
+    monkeypatch.delenv("NLTK_DATA", raising=False)
+    root = tmp_path / "nltk_data"
+    root.mkdir(mode=0o775)
+    os.chmod(root, 0o775)  # 前回 umask 002 で作られたグループ書き込み可のディレクトリが残っている
+    old = os.umask(0o002)
+    try:
+        assert use_bundled_nltk_data(root) == root
+    finally:
+        os.umask(old)
+    for resource in NLTK_RESOURCES:
         nltk.data.find(resource)

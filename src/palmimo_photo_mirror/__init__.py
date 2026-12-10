@@ -27,25 +27,84 @@ PHOTO_DIR = Path.home() / ".local" / "share" / "palmimo-photo-mirror" / "photos"
 STANCE_SETTLE_SECONDS = 0.5
 
 #: アプリに同梱した NLTK データ（piper-plus の英語の読み変換 g2p_en が使う）。
-#: SDK は初回に GitHub からダウンロードしようとするが、DevKit からネットにつながらない、
-#: キャッシュに書き込めない、などで失敗すると音声が出ない。同梱分を先に見せてダウンロードを不要にする。
+#: SDK は初回に GitHub からダウンロードしようとするが、DevKit からネットにつながらないと失敗する。
 BUNDLED_NLTK_DATA = Path(__file__).resolve().parent / "nltk_data"
 
+#: NLTK に読ませる場所。NLTK 3.10 以降は、ほかのアカウントが書き込める（グループ書き込み可など）
+#: ディレクトリやファイルからはデータを読まない。DevKit の Portal は umask 002 でアプリを clone・起動するため、
+#: 同梱分も SDK のキャッシュ（~/.cache/palmimo/models/nltk_data）も 775/664 になり拒否される。
+#: そこで起動時に、自分だけが読み書きできる（0700/0600）ディレクトリへ同梱分を写して使う。
+PRIVATE_NLTK_DATA = Path.home() / ".cache" / "palmimo-photo-mirror" / "nltk_data"
 
-def use_bundled_nltk_data() -> None:
-    """同梱の NLTK データを、NLTK の検索パスの先頭に入れる。
+
+def _make_private_copy(dest_root: Path) -> None:
+    """同梱の NLTK データを *dest_root* に写し、ディレクトリ 0700・ファイル 0600 にそろえる。"""
+    dest_root.mkdir(parents=True, exist_ok=True)
+    os.chmod(dest_root, 0o700)
+    for src in sorted(BUNDLED_NLTK_DATA.rglob("*.zip")):
+        rel = src.relative_to(BUNDLED_NLTK_DATA)
+        dest = dest_root / rel
+        for d in reversed(dest.relative_to(dest_root).parents[:-1]):
+            (dest_root / d).mkdir(exist_ok=True)
+            os.chmod(dest_root / d, 0o700)
+        if not (dest.is_file() and dest.stat().st_size == src.stat().st_size):
+            tmp = dest.with_name(dest.name + ".part")
+            tmp.write_bytes(src.read_bytes())
+            os.replace(tmp, dest)
+        os.chmod(dest, 0o600)
+
+
+def _nltk_can_read(root: Path) -> bool:
+    """NLTK のセキュリティ検査を通って、*root* から必要なデータを読めるか。"""
+    import warnings
+
+    import nltk
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        try:
+            for resource in (
+                "taggers/averaged_perceptron_tagger/averaged_perceptron_tagger.pickle",
+                "taggers/averaged_perceptron_tagger_eng/averaged_perceptron_tagger_eng.weights.json",
+                "corpora/cmudict/cmudict",
+            ):
+                nltk.data.find(resource, paths=[str(root)])
+        except (LookupError, OSError, ValueError):
+            return False
+    return True
+
+
+def use_bundled_nltk_data(dest_root: Path | None = None) -> Path | None:
+    """同梱の NLTK データを自分専用のディレクトリに写し、NLTK の検索パスの先頭に入れる。
 
     環境変数 NLTK_DATA にも入れるので、子プロセスで読み変換が走っても見つかる。
+    ホームに書き込めないときは、自分専用の一時ディレクトリを使う。使った場所を返す（失敗したら None）。
     """
-    path = str(BUNDLED_NLTK_DATA)
-    current = os.environ.get("NLTK_DATA", "")
-    if path not in current.split(os.pathsep):
-        os.environ["NLTK_DATA"] = os.pathsep.join(p for p in (path, current) if p)
-    if "nltk" in sys.modules:  # すでに import 済みなら検索パスにも直接入れる
-        import nltk
+    import tempfile
 
-        if path not in nltk.data.path:
-            nltk.data.path.insert(0, path)
+    import nltk
+
+    candidates = [dest_root] if dest_root is not None else [PRIVATE_NLTK_DATA, None]
+    for candidate in candidates:
+        try:
+            root = candidate or Path(tempfile.mkdtemp(prefix="palmimo-nltk-")) / "nltk_data"
+            _make_private_copy(root)
+        except OSError as exc:
+            logger.warning("NLTK データを %s に用意できませんでした: %s", candidate, exc)
+            continue
+        if not _nltk_can_read(root):
+            logger.warning("NLTK が %s のデータを読めませんでした", root)
+            continue
+        path = str(root)
+        current = [p for p in os.environ.get("NLTK_DATA", "").split(os.pathsep) if p and p != path]
+        os.environ["NLTK_DATA"] = os.pathsep.join([path, *current])
+        if path in nltk.data.path:
+            nltk.data.path.remove(path)
+        nltk.data.path.insert(0, path)
+        logger.info("NLTK データ: %s", path)
+        return root
+    logger.error("NLTK データを用意できませんでした。音声が出ないことがあります。")
+    return None
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -143,8 +202,8 @@ def run_motion(robot, name: str, seconds: float) -> None:  # noqa: ANN001
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    use_bundled_nltk_data()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    use_bundled_nltk_data()  # Speaker を開く（robot.connect）より前に
 
     if not os.environ.get("OPENAI_API_KEY"):
         logger.error("OPENAI_API_KEY が設定されていません。Portal の「環境変数」で設定してください。")
