@@ -12,6 +12,7 @@ dependencies = [
     "numpy>=2.5.5",
     "openai>=3.66.0",
     "palmimo-sdk[face,hardware,speech,vision,voice]>=0.1.5",
+    "piper-plus>=1.13,<2",
 ]
 
 [project.scripts]
@@ -25,3 +26,11 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
 ]
+
+[tool.uv]
+# g2p-en (piper-plus 1.x が使う) は `distance` を依存に書いているが実際には import しない。
+# `distance` は GPL-2.0 なので、公式サンプル (examples/agents/wakeword) と同じく依存から外す。
+[[tool.uv.dependency-metadata]]
+name = "g2p-en"
+version = "2.1.0"
+requires-dist = ["inflect", "nltk", "numpy"]

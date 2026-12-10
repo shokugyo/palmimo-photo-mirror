@@ -168,9 +168,9 @@ def main(argv: list[str] | None = None) -> None:
                 state.update(status="カウントダウン中")
                 safe_expression(robot, "surprised")
                 say_and_wait(robot, "写真を撮ります。")
-                for n in ("3", "2", "1"):
+                for n, spoken in (("3", "さん"), ("2", "に"), ("1", "いち")):
                     state.update(status=f"カウントダウン {n}")
-                    say_and_wait(robot, n, min_seconds=1.0)
+                    say_and_wait(robot, spoken, min_seconds=1.0)
 
                 # 3. 撮影
                 state.update(status="撮影中")
